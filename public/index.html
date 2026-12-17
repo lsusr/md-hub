@@ -232,8 +232,18 @@ function showBanner(msg, type = 'info') {
 function hideBanner() { $('statusBanner').classList.add('hidden'); }
 
 
+// Mirror of Code_md.gs sanitizePath_(): only a-z 0-9 / _ - ever reach the DOM.
+function cleanPath(raw) {
+  return String(raw || '').toLowerCase()
+    .replace(/[^a-z0-9/_-]+/g, '-')
+    .split('/').map(s => s.replace(/^-+|-+$/g, '')).filter(Boolean).join('/');
+}
+
+
 function getPathFromUrl() {
-  return decodeURIComponent(window.location.pathname).replace(/^\/+|\/+$/g, '');
+  let raw = window.location.pathname;
+  try { raw = decodeURIComponent(raw); } catch (e) {}
+  return cleanPath(raw);
 }
 
 
@@ -344,7 +354,7 @@ async function navigateTo(path, fresh = false) {
   $('readerView').classList.remove('hidden');
 
 
-  const clean = (path || '').replace(/^\/+|\/+$/g, '');
+  const clean = cleanPath(path);
   state.currentPath = clean;
   if (window.location.pathname !== '/' + clean) {
     window.history.pushState({}, '', clean ? '/' + clean : '/');
