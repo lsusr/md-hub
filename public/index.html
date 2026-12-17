@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>_.md — Public Markdown Hub & AI Token Bundler</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <style>
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; background: #faf6ef; color: #0a2218; }
+    .prose h1 { font-size: 1.75rem; font-weight: 800; margin: 0.75rem 0; color: #0a2218; }
+    .prose h2 { font-size: 1.35rem; font-weight: 700; margin: 1.1rem 0 0.5rem; color: #144531; border-bottom: 1px solid #d7efe1; padding-bottom: 0.2rem; }
+    .prose h3 { font-size: 1.1rem; font-weight: 700; margin: 0.9rem 0 0.35rem; color: #17573c; }
+    .prose p { margin: 0.6rem 0; line-height: 1.65; }
+    .prose ul, .prose ol { margin: 0.5rem 0 0.5rem 1.4rem; list-style: disc; }
+    .prose ol { list-style: decimal; }
+    .prose pre { background: #0f291e; color: #eef8f2; padding: 0.9rem; border-radius: 0.75rem; overflow-x: auto; margin: 0.8rem 0; font-size: 0.85rem; }
+    .prose code { background: #eef8f2; color: #144531; padding: 0.1rem 0.35rem; border-radius: 0.3rem; font-size: 0.88em; }
+    .prose pre code { background: transparent; color: inherit; padding: 0; }
+    .prose table { width: 100%; border-collapse: collapse; margin: 0.8rem 0; font-size: 0.9rem; }
+    .prose th, .prose td { border: 1px solid #b3dfc6; padding: 0.45rem 0.65rem; text-align: left; }
+    .prose th { background: #eef8f2; font-weight: 700; }
+    .prose blockquote { border-left: 4px solid #27885d; padding-left: 0.9rem; color: #1c6d4a; margin: 0.7rem 0; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <a href="/" id="brandHome" class="font-extrabold text-lg tracking-tight text-emerald-950 flex items-center gap-2">
+        <span class="inline-block px-2 py-0.5 rounded-lg bg-emerald-800 text-white text-sm">_.md</span>
+        <span class="hidden sm:inline text-sm font-semibold text-emerald-700">Public Hub · Zero Login</span>
+      </a>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button id="btnToggleChecklist" class="px-3 py-1.5 rounded-xl text-sm font-semibold border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100">
+        AI Checklist Mode
+      </button>
+      <button id="btnNewRoot" class="px-3.5 py-1.5 rounded-xl text-sm font-bold bg-orange-500 text-white hover:bg-orange-600 shadow-sm">
+        + New
+      </button>
+      <button id="btnRefresh" class="px-3 py-1.5 rounded-xl text-sm font-semibold border border-emerald-200 bg-white hover:bg-emerald-50" title="Bypass 30s cache to pull instant Gemini edits">
+        ↻ Sync
+      </button>
+    </div>
+  </header>
+
+
+  <!-- Main Workspace -->
+  <div class="flex-1 max-w-7xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 p-4">
+    <!-- Left Sidebar: Hierarchical Link & Sub-Link Tree -->
+    <aside class="lg:col-span-4 xl:col-span-3 bg-white/90 border border-emerald-200 rounded-2xl p-3 flex flex-col max-h-[82vh]">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <input id="treeSearch" type="text" placeholder="Filter links / sub-links..." class="w-full px-3 py-1.5 text-sm rounded-xl border border-emerald-200 focus:outline-none focus:border-orange-400" />
+      </div>
+      <div id="treeMeta" class="text-xs text-emerald-700 mb-2 flex justify-between">
+        <span>Loading _MD_Vault...</span>
+      </div>
+      <div id="treeList" class="overflow-y-auto flex-1 space-y-1 pr-1 text-sm"></div>
+    </aside>
+
+
+    <!-- Main Right Panel: Reader / Editor / AI Checklist Bundler -->
+    <main class="lg:col-span-8 xl:col-span-9 bg-white/95 border border-emerald-200 rounded-2xl p-5 min-h-[75vh] flex flex-col">
+      <!-- Status Toast -->
+      <div id="statusBanner" class="hidden mb-3 px-3 py-2 rounded-xl text-sm font-medium"></div>
+
+
+      <!-- AI CHECKLIST MODE PANEL -->
+      <section id="checklistView" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 pb-3">
+          <div>
+            <h1 class="text-xl font-extrabold text-emerald-950">AI Context Checklist & Token Gate</h1>
+            <p class="text-xs text-emerald-700">Check notes or branches in the left tree to compile a lean Markdown package for external AIs.</p>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="limiterMode" class="px-2.5 py-1.5 rounded-xl border border-emerald-300 text-xs font-semibold bg-white">
+              <option value="warn">Warn Mode (Warn 100K · Block 128K)</option>
+              <option value="cut100">Cut Mode (Auto-Cut at 100K)</option>
+              <option value="cut128">Cut Mode (Warn 100K · Auto-Cut 128K)</option>
+            </select>
+            <label class="flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-xl border border-emerald-200 cursor-pointer">
+              <input id="chkSafetyBuffer" type="checkbox" checked class="accent-emerald-700" />
+              +10% Model Buffer
+            </label>
+          </div>
+        </div>
+
+
+        <!-- Token Progress Meter (100K Warn / 128K Hard Cap) -->
+        <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+          <div class="flex justify-between items-baseline text-xs font-bold">
+            <span id="tokenCountLabel">0 / 128,000 tokens</span>
+            <span id="tokenZoneBadge" class="px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-950">SAFE</span>
+          </div>
+          <div class="relative h-3 bg-emerald-100 rounded-full overflow-hidden">
+            <div id="tokenBar" class="h-full bg-emerald-600 transition-all duration-200" style="width: 0%"></div>
+            <!-- 100K marker at 78.125% of 128K -->
+            <div class="absolute top-0 bottom-0 w-0.5 bg-amber-600" style="left: 78.125%" title="100K Warn / Cut Threshold"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-emerald-700">
+            <span>0</span>
+            <span>100K Warn / Cut</span>
+            <span>128K Hard Limit</span>
+          </div>
+        </div>
+
+
+        <!-- Priority Order List -->
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-2">Selected Docs (Top = Highest Priority in Cut Mode)</h2>
+          <div id="checkedOrderList" class="space-y-1.5 text-sm"></div>
+        </div>
+
+
+        <!-- Export Controls -->
+        <div class="flex flex-wrap gap-2">
+          <button id="btnCompileBundle" class="px-4 py-2 rounded-xl bg-emerald-800 text-white text-sm font-bold hover:bg-emerald-900">Compile Bundle</button>
+          <button id="btnCopyBundle" class="px-4 py-2 rounded-xl bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 disabled:opacity-40" disabled>Copy .md Bundle</button>
+          <button id="btnDownloadMd" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-semibold hover:bg-emerald-50 disabled:opacity-40" disabled>Download .md</button>
+          <button id="btnDownloadTxt" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-semibold hover:bg-emerald-50 disabled:opacity-40" disabled>Download .txt</button>
+        </div>
+
+
+        <textarea id="bundlePreview" readonly rows="14" placeholder="Compiled lean Markdown bundle will appear here..." class="w-full p-3 rounded-xl border border-emerald-200 bg-slate-950 text-emerald-100 font-mono text-xs"></textarea>
+      </section>
+
+
+      <!-- READER VIEW -->
+      <section id="readerView" class="flex-1 flex flex-col">
+        <div id="readerHeader" class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3 mb-4">
+          <div id="breadcrumbs" class="text-sm font-bold text-emerald-900 flex items-center gap-1 flex-wrap"></div>
+          <div id="readerActions" class="flex items-center gap-2 flex-wrap"></div>
+        </div>
+        <div id="sublinksBar" class="hidden mb-4 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200"></div>
+        <article id="markdownBody" class="prose max-w-none flex-1"></article>
+        <div id="readerFooter" class="mt-6 pt-3 border-t border-emerald-100 text-xs text-emerald-700 flex justify-between flex-wrap gap-2"></div>
+      </section>
+
+
+      <!-- CREATE / EDIT VIEW -->
+      <section id="editorView" class="hidden flex-1 flex flex-col space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3">
+          <h2 id="editorHeading" class="text-lg font-extrabold text-emerald-950">Create New Page</h2>
+          <button id="btnCancelEdit" class="px-3 py-1 rounded-xl border border-emerald-200 text-xs font-semibold hover:bg-emerald-50">Cancel</button>
+        </div>
+        <div id="pathBuilderRow" class="grid grid-cols-1 md:grid-cols-12 gap-2">
+          <div class="md:col-span-4">
+            <label class="block text-xs font-bold text-emerald-800 mb-1">Link Type</label>
+            <select id="linkScopeSelect" class="w-full px-3 py-2 rounded-xl border border-emerald-200 text-sm bg-white">
+              <option value="root">Root Link (/slug)</option>
+              <option value="sub">Sub-Link under current path</option>
+            </select>
+          </div>
+          <div class="md:col-span-5">
+            <label class="block text-xs font-bold text-emerald-800 mb-1">Path / Slug</label>
+            <div class="flex items-center border border-emerald-200 rounded-xl overflow-hidden bg-white">
+              <span id="parentPrefixBadge" class="px-2.5 py-2 bg-emerald-50 text-emerald-700 text-xs font-mono border-r border-emerald-200">/</span>
+              <input id="slugInput" type="text" placeholder="e.g. architecture/v1" class="w-full px-2.5 py-2 text-sm font-mono focus:outline-none" />
+            </div>
+          </div>
+          <div class="md:col-span-3">
+            <label class="block text-xs font-bold text-emerald-800 mb-1">Edit Code (Optional)</label>
+            <input id="editCodeInput" type="password" placeholder="Blank = open edit" class="w-full px-3 py-2 rounded-xl border border-emerald-200 text-sm" />
+          </div>
+        </div>
+
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1">
+          <div class="flex flex-col">
+            <div class="flex justify-between text-xs font-semibold text-emerald-700 mb-1">
+              <span>Markdown Source</span>
+              <span id="editorTokenCounter">0 / 128,000 tokens</span>
+            </div>
+            <textarea id="mdTextarea" rows="18" placeholder="# Title&#10;&#10;Write lean Markdown here..." class="flex-1 w-full p-3 rounded-xl border border-emerald-200 font-mono text-xs focus:outline-none focus:border-orange-400"></textarea>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-xs font-semibold text-emerald-700 mb-1">Live Preview</span>
+            <div id="livePreview" class="prose max-w-none flex-1 p-3 rounded-xl border border-emerald-100 bg-emerald-50/30 overflow-y-auto max-h-[500px]"></div>
+          </div>
+        </div>
+
+
+        <div class="flex items-center justify-between pt-2">
+          <span class="text-xs text-emerald-700">Saved natively as Google Doc in _MD_Vault (live in seconds; Gemini-editable).</span>
+          <button id="btnSavePage" class="px-5 py-2 rounded-xl bg-emerald-800 text-white text-sm font-bold hover:bg-emerald-900">Publish Live</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+<script>
+const WARN_LIMIT = 100000;
+const HARD_LIMIT = 128000;
+
+
+const state = {
+  pages: [],
+  currentPath: '',
+  currentPage: null,
+  checklistMode: false,
+  checkedOrder: [],
+  cachedContents: {},
+  editorMode: 'create', // 'create' | 'edit'
+  compiledText: '',
+  compiledTokens: 0
+};
+
+
+const $ = (id) => document.getElementById(id);
+
+
+function estTokens(text) {
+  if (!text) return 0;
+  const base = Math.ceil(text.length / 3.7);
+  return $('chkSafetyBuffer')?.checked ? Math.ceil(base * 1.1) : base;
+}
+
+
+function showBanner(msg, type = 'info') {
+  const el = $('statusBanner');
+  el.textContent = msg;
+  el.className = 'mb-3 px-3 py-2 rounded-xl text-sm font-semibold ' + (
+    type === 'error' ? 'bg-rose-50 border border-rose-200 text-rose-800' :
+    type === 'warn' ? 'bg-amber-50 border border-amber-200 text-amber-900' :
+    'bg-emerald-50 border border-emerald-200 text-emerald-900'
+  );
+  el.classList.remove('hidden');
+}
+function hideBanner() { $('statusBanner').classList.add('hidden'); }
+
+
+function getPathFromUrl() {
+  return decodeURIComponent(window.location.pathname).replace(/^\/+|\/+$/g, '');
+}
+
+
+async function apiGet(params) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch('/api/md?' + qs, { cache: 'no-store' });
+  return res.json();
+}
+
+
+async function apiPost(payload) {
+  const res = await fetch('/api/md', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  });
+  return res.json();
+}
+
+
+function renderTree() {
+  const q = ($('treeSearch').value || '').toLowerCase().trim();
+  const list = $('treeList');
+  list.innerHTML = '';
+  const filtered = state.pages.filter(p => !q || p.path.toLowerCase().includes(q));
+  $('treeMeta').innerHTML = `<span>${filtered.length} public note(s)</span><span>≤30s live</span>`;
+
+
+  if (!filtered.length) {
+    list.innerHTML = '<div class="text-xs text-emerald-700 p-2">No pages yet. Click <b>+ New</b> to create your first link.</div>';
+    return;
+  }
+
+
+  filtered.forEach(p => {
+    const row = document.createElement('div');
+    const isActive = p.path === state.currentPath && !state.checklistMode;
+    row.className = `flex items-center justify-between gap-1 px-2 py-1.5 rounded-xl transition ${isActive ? 'bg-emerald-100 font-bold text-emerald-950' : 'hover:bg-emerald-50'}`;
+    row.style.paddingLeft = `${8 + p.depth * 14}px`;
+
+
+    const left = document.createElement('div');
+    left.className = 'flex items-center gap-1.5 min-w-0 flex-1';
+
+
+    if (state.checklistMode) {
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = state.checkedOrder.includes(p.path);
+      cb.className = 'accent-emerald-700 shrink-0';
+      cb.onchange = () => toggleCheck(p.path, cb.checked);
+      left.appendChild(cb);
+    }
+
+
+    const link = document.createElement('a');
+    link.href = '/' + p.path;
+    link.className = 'truncate font-mono text-xs flex-1';
+    link.textContent = (p.depth > 0 ? '↳ ' : '') + p.slug + (p.hasEditCode ? ' 🔒' : '');
+    link.onclick = (e) => {
+      e.preventDefault();
+      if (state.checklistMode) {
+        toggleCheck(p.path, !state.checkedOrder.includes(p.path));
+      } else {
+        navigateTo(p.path);
+      }
+    };
+    left.appendChild(link);
+    row.appendChild(left);
+
+
+    const right = document.createElement('div');
+    right.className = 'flex items-center gap-1 shrink-0';
+    if (state.checklistMode) {
+      const branchBtn = document.createElement('button');
+      branchBtn.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold';
+      branchBtn.textContent = '+branch';
+      branchBtn.title = 'Check this page and all its sub-links';
+      branchBtn.onclick = () => checkBranch(p.path);
+      right.appendChild(branchBtn);
+    } else {
+      const subBtn = document.createElement('button');
+      subBtn.className = 'text-xs px-1.5 py-0.5 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-800 font-bold';
+      subBtn.textContent = '+';
+      subBtn.title = 'Create sub-link under /' + p.path;
+      subBtn.onclick = (e) => { e.stopPropagation(); openEditor('create', p.path); };
+      right.appendChild(subBtn);
+    }
+    row.appendChild(right);
+    list.appendChild(row);
+  });
+}
+
+
+async function loadTree(fresh = false) {
+  const data = await apiGet({ action: 'list', fresh: fresh ? '1' : '0' });
+  if (!data.ok) { showBanner(data.error || 'Failed to load _MD_Vault', 'error'); return; }
+  state.pages = data.pages || [];
+  renderTree();
+}
+
+
+async function navigateTo(path, fresh = false) {
+  hideBanner();
+  state.checklistMode = false;
+  $('checklistView').classList.add('hidden');
+  $('editorView').classList.add('hidden');
+  $('readerView').classList.remove('hidden');
+
+
+  const clean = (path || '').replace(/^\/+|\/+$/g, '');
+  state.currentPath = clean;
+  if (window.location.pathname !== '/' + clean) {
+    window.history.pushState({}, '', clean ? '/' + clean : '/');
+  }
+  renderTree();
+
+
+  if (!clean) {
+    $('breadcrumbs').innerHTML = '<span>/ (Public Markdown Hub)</span>';
+    $('readerActions').innerHTML = '';
+    $('sublinksBar').classList.add('hidden');
+    $('markdownBody').innerHTML = `
+      <h1>Welcome to <code>_.md</code></h1>
+      <p>Public zero-login Rentry-style Markdown hub backed natively by Google Docs (<code>_MD_Vault</code>) so Gemini agents can update pages live within 1 minute.</p>
+      <ul>
+        <li>Click <b>+ New</b> to create a root link or nested sub-link (e.g., <code>/melon/arch</code>).</li>
+        <li>Append <code>/raw</code> to any URL for direct raw Markdown fetching by external AIs.</li>
+        <li>Switch to <b>AI Checklist Mode</b> to bundle checked docs with a <b>100K Warn/Cut</b> and <b>128K Hard Limit</b> token gate.</li>
+      </ul>`;
+    $('readerFooter').innerHTML = `<span>${state.pages.length} live page(s)</span><span>Zero-login public side</span>`;
+    return;
+  }
+
+
+  $('markdownBody').innerHTML = '<p class="text-sm text-emerald-700">Loading /' + clean + '...</p>';
+  const res = await apiGet({ action: 'get', path: clean, fresh: fresh ? '1' : '0' });
+  if (!res.ok) {
+    $('breadcrumbs').innerHTML = `<span>/${clean}</span>`;
+    $('readerActions').innerHTML = `<button onclick="openEditor('create', '', '${clean}')" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold">+ Create /${clean}</button>`;
+    $('sublinksBar').classList.add('hidden');
+    $('markdownBody').innerHTML = `<h2>Page not found</h2><p><code>/${clean}</code> does not exist yet. Click the button above to create it now.</p>`;
+    $('readerFooter').innerHTML = '';
+    return;
+  }
+
+
+  state.currentPage = res;
+  state.cachedContents[res.path] = res.markdown;
+
+
+  // Breadcrumbs
+  const segs = res.path.split('/');
+  let acc = '';
+  $('breadcrumbs').innerHTML = '<a href="/" class="text-emerald-600 hover:underline" onclick="event.preventDefault();navigateTo(\'\')">/</a>' +
+    segs.map((s, idx) => {
+      acc = acc ? acc + '/' + s : s;
+      const target = acc;
+      return `<span>/</span><a href="/${target}" class="${idx === segs.length - 1 ? 'text-emerald-950' : 'text-emerald-600 hover:underline'}" onclick="event.preventDefault();navigateTo('${target}')">${s}</a>`;
+    }).join('');
+
+
+  // Actions
+  $('readerActions').innerHTML = `
+    <button onclick="openEditor('create', '${res.path}')" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600">+ New Sub-Link</button>
+    <button onclick="openEditor('edit', '${res.path}')" class="px-3 py-1.5 rounded-xl bg-emerald-800 text-white text-xs font-bold hover:bg-emerald-900">Edit</button>
+    <a href="/${res.path}/raw" target="_blank" class="px-3 py-1.5 rounded-xl border border-emerald-300 text-xs font-semibold hover:bg-emerald-50">Raw .md</a>
+    <button onclick="copyUrl('/${res.path}')" class="px-3 py-1.5 rounded-xl border border-emerald-300 text-xs font-semibold hover:bg-emerald-50">Copy URL</button>
+  `;
+
+
+  // Sub-links bar
+  if (res.children && res.children.length) {
+    $('sublinksBar').classList.remove('hidden');
+    $('sublinksBar').innerHTML = '<div class="text-xs font-bold text-emerald-800 mb-1.5">Sub-Links under /' + res.path + ':</div>' +
+      '<div class="flex flex-wrap gap-1.5">' +
+      res.children.map(c => `<a href="/${c.path}" onclick="event.preventDefault();navigateTo('${c.path}')" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 font-mono text-xs hover:bg-emerald-100">/${c.path}</a>`).join('') +
+      '</div>';
+  } else {
+    $('sublinksBar').classList.add('hidden');
+  }
+
+
+  $('markdownBody').innerHTML = DOMPurify.sanitize(marked.parse(res.markdown || ''));
+  $('readerFooter').innerHTML = `<span>Updated: ${res.updatedWib} WIB</span><span>~${res.estTokens.toLocaleString()} tokens (${res.chars.toLocaleString()} chars)</span>`;
+}
+
+
+function copyUrl(rel) {
+  navigator.clipboard.writeText(window.location.origin + rel);
+  showBanner('Copied public URL: ' + window.location.origin + rel);
+}
+
+
+function openEditor(mode, basePath = '', prefillFullSlug = '') {
+  hideBanner();
+  state.checklistMode = false;
+  state.editorMode = mode;
+  $('checklistView').classList.add('hidden');
+  $('readerView').classList.add('hidden');
+  $('editorView').classList.remove('hidden');
+
+
+  if (mode === 'edit' && state.currentPage) {
+    $('editorHeading').textContent = 'Edit /' + state.currentPage.path;
+    $('pathBuilderRow').classList.add('hidden');
+    $('mdTextarea').value = state.currentPage.markdown || '';
+    $('editCodeInput').value = '';
+    if (state.currentPage.hasEditCode) {
+      $('pathBuilderRow').classList.remove('hidden');
+      $('linkScopeSelect').disabled = true;
+      $('slugInput').disabled = true;
+      $('slugInput').value = state.currentPage.path;
+      $('parentPrefixBadge').textContent = '/';
+      $('editCodeInput').placeholder = 'Required to save 🔒';
+    }
+  } else {
+    $('editorHeading').textContent = basePath ? ('+ New Sub-Link under /' + basePath) : '+ New Public Page';
+    $('pathBuilderRow').classList.remove('hidden');
+    $('linkScopeSelect').disabled = false;
+    $('slugInput').disabled = false;
+    $('editCodeInput').value = '';
+    $('editCodeInput').placeholder = 'Blank = open edit';
+    const useSub = Boolean(basePath);
+    $('linkScopeSelect').value = useSub ? 'sub' : 'root';
+    $('linkScopeSelect').dataset.basePath = basePath || state.currentPath || '';
+    syncPrefixUi();
+    $('slugInput').value = prefillFullSlug || '';
+    $('mdTextarea').value = '# ' + (prefillFullSlug || 'New Note') + '\n\n';
+  }
+  updateEditorPreview();
+}
+
+
+function syncPrefixUi() {
+  const scope = $('linkScopeSelect').value;
+  const base = $('linkScopeSelect').dataset.basePath || '';
+  $('parentPrefixBadge').textContent = (scope === 'sub' && base) ? ('/' + base + '/') : '/';
+}
+
+
+function updateEditorPreview() {
+  const txt = $('mdTextarea').value || '';
+  const t = estTokens(txt);
+  $('editorTokenCounter').textContent = `${t.toLocaleString()} / ${HARD_LIMIT.toLocaleString()} tokens`;
+  $('editorTokenCounter').className = t >= HARD_LIMIT ? 'text-rose-700 font-bold' : (t >= WARN_LIMIT ? 'text-amber-700 font-bold' : 'text-emerald-700');
+  $('livePreview').innerHTML = DOMPurify.sanitize(marked.parse(txt));
+}
+
+
+async function saveEditor() {
+  const markdown = $('mdTextarea').value || '';
+  const editCode = $('editCodeInput').value.trim();
+  let finalPath = '';
+  if (state.editorMode === 'edit' && state.currentPage) {
+    finalPath = state.currentPage.path;
+  } else {
+    const scope = $('linkScopeSelect').value;
+    const base = $('linkScopeSelect').dataset.basePath || '';
+    const slug = $('slugInput').value.trim().replace(/^\/+|\/+$/g, '');
+    finalPath = (scope === 'sub' && base) ? (base + '/' + slug) : slug;
+  }
+  if (!finalPath) { showBanner('Please enter a link slug.', 'error'); return; }
+
+
+  showBanner('Publishing to _MD_Vault...');
+  const res = await apiPost({
+    action: state.editorMode === 'edit' ? 'save' : 'create',
+    path: finalPath,
+    markdown,
+    editCode
+  });
+  if (!res.ok) { showBanner(res.error || 'Save failed', 'error'); return; }
+  await loadTree(true);
+  await navigateTo(res.page.path, true);
+  showBanner('Published live at /' + res.page.path);
+}
+
+
+/* ==================== AI CHECKLIST MODE & 100K/128K TOKEN GATE ==================== */
+function toggleCheck(path, isChecked) {
+  if (isChecked && !state.checkedOrder.includes(path)) state.checkedOrder.push(path);
+  if (!isChecked) state.checkedOrder = state.checkedOrder.filter(x => x !== path);
+  renderTree();
+  renderCheckedOrder();
+}
+
+
+function checkBranch(rootPath) {
+  const prefix = rootPath + '/';
+  state.pages.forEach(p => {
+    if (p.path === rootPath || p.path.startsWith(prefix)) {
+      if (!state.checkedOrder.includes(p.path)) state.checkedOrder.push(p.path);
+    }
+  });
+  renderTree();
+  renderCheckedOrder();
+}
+
+
+function moveChecked(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= state.checkedOrder.length) return;
+  const arr = state.checkedOrder;
+  [arr[idx], arr[target]] = [arr[target], arr[idx]];
+  renderCheckedOrder();
+}
+
+
+function renderCheckedOrder() {
+  const wrap = $('checkedOrderList');
+  if (!state.checkedOrder.length) {
+    wrap.innerHTML = '<div class="text-xs text-emerald-700">No documents checked yet. Select checkboxes in the left tree.</div>';
+    updateTokenMeter(0, 'safe');
+    return;
+  }
+  wrap.innerHTML = state.checkedOrder.map((path, idx) => `
+    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
+      <span class="font-mono text-xs font-semibold">${idx + 1}. /${path}</span>
+      <div class="flex items-center gap-1">
+        <button onclick="moveChecked(${idx}, -1)" class="px-1.5 py-0.5 text-xs rounded bg-white border border-emerald-200">↑</button>
+        <button onclick="moveChecked(${idx}, 1)" class="px-1.5 py-0.5 text-xs rounded bg-white border border-emerald-200">↓</button>
+        <button onclick="toggleCheck('${path}', false)" class="px-1.5 py-0.5 text-xs rounded bg-rose-50 text-rose-700 border border-rose-200">✕</button>
+      </div>
+    </div>`).join('');
+}
+
+
+function smartTrimMarkdown(text, maxChars) {
+  if (text.length <= maxChars) return { text, trimmed: false };
+  let slice = text.slice(0, Math.max(0, maxChars));
+  const lastBreak = Math.max(slice.lastIndexOf('\n\n'), slice.lastIndexOf('\n'));
+  if (lastBreak > maxChars * 0.6) slice = slice.slice(0, lastBreak);
+  // Auto-close unclosed fenced code block
+  const fences = (slice.match(/```/g) || []).length;
+  if (fences % 2 === 1) slice += '\n```';
+  return { text: slice, trimmed: true };
+}
+
+
+async function compileChecklistBundle() {
+  hideBanner();
+  if (!state.checkedOrder.length) { showBanner('Check at least one document first.', 'warn'); return; }
+  showBanner('Fetching latest checked documents from _MD_Vault...');
+  const res = await apiGet({ action: 'bundle', paths: state.checkedOrder.join(','), fresh: '1' });
+  if (!res.ok) { showBanner(res.error || 'Bundle fetch failed', 'error'); return; }
+
+
+  const byPath = {};
+  (res.items || []).forEach(it => { byPath[it.path] = it; });
+  const ordered = state.checkedOrder.map(p => byPath[p]).filter(Boolean);
+
+
+  const mode = $('limiterMode').value; // warn | cut100 | cut128
+  const cutCeiling = mode === 'cut100' ? WARN_LIMIT : HARD_LIMIT;
+  const bufferFactor = $('chkSafetyBuffer').checked ? 1.1 : 1.0;
+
+
+  // Assemble full raw first to check exact total
+  const rawParts = ordered.map(it => `<!-- FILE: /${it.path} | Updated: ${it.updatedWib} WIB -->\n# FILE: /${it.path}\n\n${it.markdown}\n`);
+  const fullRaw = rawParts.join('\n---\n\n');
+  const fullTokens = estTokens(fullRaw);
+
+
+  let finalOut = fullRaw;
+  let finalTokens = fullTokens;
+  let blocked = false;
+  let cutSummary = [];
+
+
+  if (mode === 'warn') {
+    if (fullTokens > HARD_LIMIT) {
+      blocked = true;
+      showBanner(`Blocked: ${fullTokens.toLocaleString()} tokens exceeds 128,000 hard limit. Uncheck files or switch to Cut Mode.`, 'error');
+    } else if (fullTokens >= WARN_LIMIT) {
+      showBanner(`Warning: ${fullTokens.toLocaleString()} tokens crossed the 100K threshold (limit 128K).`, 'warn');
+    }
+  } else {
+    // Cut Mode (100K or 128K): preserve top-priority files, trim lowest-priority cleanly
+    const targetTokens = cutCeiling - 200; // reserve room for cut footer
+    let usedTokens = 0;
+    const keptParts = [];
+
+
+    for (let i = 0; i < ordered.length; i++) {
+      const it = ordered[i];
+      const header = `<!-- FILE: /${it.path} | Updated: ${it.updatedWib} WIB -->\n# FILE: /${it.path}\n\n`;
+      const block = header + it.markdown + '\n';
+      const blockTok = estTokens(block);
+
+
+      if (usedTokens + blockTok <= targetTokens) {
+        keptParts.push(block);
+        usedTokens += blockTok;
+      } else {
+        const remainTok = Math.max(0, targetTokens - usedTokens - estTokens(header));
+        if (remainTok > 120) {
+          const maxChars = Math.floor((remainTok / bufferFactor) * 3.7);
+          const trimmed = smartTrimMarkdown(it.markdown, maxChars);
+          keptParts.push(header + trimmed.text + '\n');
+          cutSummary.push(`/${it.path} (trimmed)`);
+          usedTokens = targetTokens;
+        } else {
+          cutSummary.push(`/${it.path} (omitted)`);
+        }
+      }
+    }
+    finalOut = keptParts.join('\n---\n\n');
+    if (cutSummary.length) {
+      finalOut += `\n\n---\n[CUT MODE ACTIVE (${cutCeiling.toLocaleString()} limit): Truncated/omitted lower-priority docs -> ${cutSummary.join(', ')}]`;
+      showBanner(`Cut Mode trimmed bundle to stay within ${cutCeiling.toLocaleString()} tokens.`, 'warn');
+    }
+    finalTokens = estTokens(finalOut);
+  }
+
+
+  state.compiledText = blocked ? '' : finalOut;
+  state.compiledTokens = finalTokens;
+  $('bundlePreview').value = finalOut;
+  $('btnCopyBundle').disabled = blocked;
+  $('btnDownloadMd').disabled = blocked;
+  $('btnDownloadTxt').disabled = blocked;
+  updateTokenMeter(finalTokens, blocked ? 'hard' : (finalTokens >= WARN_LIMIT ? 'warn' : 'safe'));
+}
+
+
+function updateTokenMeter(tokens, zone) {
+  const pct = Math.min(100, (tokens / HARD_LIMIT) * 100);
+  $('tokenCountLabel').textContent = `${tokens.toLocaleString()} / ${HARD_LIMIT.toLocaleString()} tokens`;
+  $('tokenBar').style.width = pct + '%';
+  $('tokenBar').className = 'h-full transition-all duration-200 ' + (
+    zone === 'hard' ? 'bg-rose-600' : (zone === 'warn' ? 'bg-amber-500' : 'bg-emerald-600')
+  );
+  $('tokenZoneBadge').textContent = zone === 'hard' ? 'OVER 128K LIMIT' : (zone === 'warn' ? '100K+ WARN / CUT' : 'SAFE');
+  $('tokenZoneBadge').className = 'px-2 py-0.5 rounded-full text-xs font-bold ' + (
+    zone === 'hard' ? 'bg-rose-200 text-rose-950' : (zone === 'warn' ? 'bg-amber-200 text-amber-950' : 'bg-emerald-200 text-emerald-950')
+  );
+}
+
+
+function downloadBundle(ext) {
+  if (!state.compiledText) return;
+  const blob = new Blob([state.compiledText], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `md_ai_bundle_${new Date().toISOString().slice(0, 10)}.${ext}`;
+  a.click();
+}
+
+
+/* ==================== EVENT WIRING ==================== */
+$('btnNewRoot').onclick = () => openEditor('create', state.currentPath || '');
+$('btnCancelEdit').onclick = () => navigateTo(state.currentPath);
+$('btnSavePage').onclick = saveEditor;
+$('linkScopeSelect').onchange = syncPrefixUi;
+$('mdTextarea').oninput = updateEditorPreview;
+$('treeSearch').oninput = renderTree;
+$('btnRefresh').onclick = async () => {
+  showBanner('Syncing fresh state from Google Drive...');
+  await loadTree(true);
+  if (!state.checklistMode && state.currentPath) await navigateTo(state.currentPath, true);
+  else hideBanner();
+};
+$('btnToggleChecklist').onclick = () => {
+  state.checklistMode = !state.checklistMode;
+  hideBanner();
+  $('editorView').classList.add('hidden');
+  $('readerView').classList.toggle('hidden', state.checklistMode);
+  $('checklistView').classList.toggle('hidden', !state.checklistMode);
+  renderTree();
+  renderCheckedOrder();
+};
+$('btnCompileBundle').onclick = compileChecklistBundle;
+$('btnCopyBundle').onclick = () => {
+  if (!state.compiledText) return;
+  navigator.clipboard.writeText(state.compiledText);
+  showBanner(`Copied ${state.compiledTokens.toLocaleString()}-token Markdown bundle to clipboard.`);
+};
+$('btnDownloadMd').onclick = () => downloadBundle('md');
+$('btnDownloadTxt').onclick = () => downloadBundle('txt');
+window.onpopstate = () => navigateTo(getPathFromUrl());
+
+
+(async function init() {
+  await loadTree(false);
+  await navigateTo(getPathFromUrl(), false);
+})();
+</script>
+</body>
+</html>
